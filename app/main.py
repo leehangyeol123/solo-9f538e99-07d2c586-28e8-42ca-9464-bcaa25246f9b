@@ -4,6 +4,8 @@ Endpoints
 ---------
 POST /jobs/shards                 submit one text shard for one executor
 GET  /jobs/{job_id}/word-count    merge per-shard word-count files
+POST /jobs/finalize               finalize a job: publish its NDJSON product
+GET  /jobs/{job_id}/result        stream-download the finalized product
 POST /executors/decommission      hand a leaving executor's shards to its peer
 GET  /executors                   executor states and owned shards
 GET  /filesystems                 prove the executor dirs are on different FS
@@ -16,13 +18,15 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from .schemas import (
     DecommissionRequest,
     DecommissionResponse,
     ExecutorStatus,
     FilesystemInfo,
+    FinalizeRequest,
+    FinalizeResponse,
     ShardInfo,
     ShardSubmit,
     WordCountResponse,
@@ -73,12 +77,34 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.get("/jobs/{job_id}/word-count", response_model=WordCountResponse)
     def merge_word_counts(job_id: str) -> WordCountResponse:
-        counts, detail = app.state.store.merge_word_counts(job_id)
+        counts, detail, shards_merged, source = app.state.store.merge_word_counts(
+            job_id
+        )
         return WordCountResponse(
             job_id=job_id,
             word_counts=dict(sorted(counts.items())),
-            shards_merged=len(detail),
+            shards_merged=shards_merged,
             shard_detail=[ShardInfo(**s.to_info()) for s in detail],
+            source=source,
+        )
+
+    @app.post("/jobs/finalize", response_model=FinalizeResponse)
+    def finalize_job(payload: FinalizeRequest) -> FinalizeResponse:
+        result = app.state.store.finalize_job(
+            job_id=payload.job_id,
+            expected_shard_ids=payload.expected_shard_ids,
+        )
+        return FinalizeResponse(**result)
+
+    @app.get("/jobs/{job_id}/result")
+    def download_result(job_id: str) -> FileResponse:
+        info = app.state.store.product_info(job_id)
+        # FileResponse streams the file in chunks rather than loading it
+        # into memory, so arbitrarily large products download fine.
+        return FileResponse(
+            info.product_path,
+            media_type="application/x-ndjson",
+            filename=f"{job_id}-word-counts.ndjson",
         )
 
     @app.post("/executors/decommission", response_model=DecommissionResponse)

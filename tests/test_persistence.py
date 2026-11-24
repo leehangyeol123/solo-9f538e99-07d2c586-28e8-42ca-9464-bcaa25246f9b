@@ -133,6 +133,7 @@ def test_executor_dirs_reside_on_separate_filesystems(tmp_path):
         originals_dir=str(originals),
         executor_dirs={"exec-a": str(a), "exec-b": str(b)},
         manifest_path=str(tmp_path / "state" / "m.json"),
+        products_dir=str(tmp_path / "products"),
     )
     store = Store(cfg)
     info = store.filesystem_info()

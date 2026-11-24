@@ -29,6 +29,11 @@ class Settings:
     manifest_path: str = field(
         default_factory=lambda: _path("SHUFFLE_MANIFEST", "/data/state/manifest.json")
     )
+    # Finalized per-job word-count products (NDJSON) live here, outside the
+    # executor trees so recycling shuffle space never touches them.
+    products_dir: str = field(
+        default_factory=lambda: _path("SHUFFLE_PRODUCTS_DIR", "/data/products")
+    )
     # Artificial per-shard read delay, used by tests to widen the
     # merge/handoff race window. Seconds; 0 in normal operation.
     merge_read_delay: float = field(
@@ -38,6 +43,11 @@ class Settings:
     # step, again only used by the concurrency tests.
     handoff_step_delay: float = field(
         default_factory=lambda: float(os.environ.get("SHUFFLE_HANDOFF_STEP_DELAY", "0"))
+    )
+    # Artificial per-shard delay while generating a finalization product;
+    # widens the finalize conflict window in tests. Seconds; 0 normally.
+    finalize_step_delay: float = field(
+        default_factory=lambda: float(os.environ.get("SHUFFLE_FINALIZE_STEP_DELAY", "0"))
     )
 
 

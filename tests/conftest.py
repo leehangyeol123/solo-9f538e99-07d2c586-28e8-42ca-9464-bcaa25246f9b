@@ -25,15 +25,18 @@ def env(tmp_path_factory):
         "exec-b": str(base / "exec-b"),
     }
     originals = str(base / "originals")
+    products = str(base / "products")
     manifest = str(base / "state" / "manifest.json")
-    for path in [*dirs.values(), originals]:
+    for path in [*dirs.values(), originals, products]:
         os.makedirs(path, exist_ok=True)
     cfg = Settings(
         originals_dir=originals,
         executor_dirs=dict(dirs),
         manifest_path=manifest,
+        products_dir=products,
         merge_read_delay=0.0,
         handoff_step_delay=0.0,
+        finalize_step_delay=0.0,
     )
     store = Store(cfg)
     app = create_app(store)
@@ -44,16 +47,18 @@ def env(tmp_path_factory):
             "cfg": cfg,
             "dirs": dirs,
             "originals": originals,
+            "products": products,
             "base": base,
         }
 
 
-def set_delays(env, merge_delay=0.0, handoff_delay=0.0):
+def set_delays(env, merge_delay=0.0, handoff_delay=0.0, finalize_delay=0.0):
     """Swap the store's config for one with widened race-window delays."""
     env["store"].cfg = replace(
         env["cfg"],
         merge_read_delay=merge_delay,
         handoff_step_delay=handoff_delay,
+        finalize_step_delay=finalize_delay,
     )
     return env["store"].cfg
 

@@ -44,6 +44,7 @@ def test_handoff_between_two_distinct_file_systems(tmp_path):
             originals_dir=str(originals),
             executor_dirs={"exec-a": str(base_a), "exec-b": b_root},
             manifest_path=str(tmp_path / "state" / "manifest.json"),
+            products_dir=str(tmp_path / "products"),
         )
         store = Store(cfg)
         info = store.filesystem_info()

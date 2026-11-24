@@ -31,6 +31,29 @@ class WordCountResponse(BaseModel):
     word_counts: dict[str, int]
     shards_merged: int
     shard_detail: list[ShardInfo]
+    source: str = Field(
+        ...,
+        description="'shards' when merged live from shuffle files, "
+        "'product' when served from the finalized NDJSON product.",
+    )
+
+
+class FinalizeRequest(BaseModel):
+    job_id: str = Field(..., min_length=1, examples=["job-1"])
+    expected_shard_ids: list[int] = Field(
+        ...,
+        description="Expected complete shard-number list. Finalization only "
+        "proceeds when the received shards match it exactly.",
+        examples=[[0, 1, 2]],
+    )
+
+
+class FinalizeResponse(BaseModel):
+    job_id: str
+    shards_merged: int
+    product_path: str
+    product_bytes: int
+    download_url: str
 
 
 class DecommissionRequest(BaseModel):

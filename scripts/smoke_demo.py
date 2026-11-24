@@ -10,7 +10,9 @@ Exercises, in order:
   3. an over-budget decommission that must fail without moving any file;
   4. a successful decommission returning copied bytes / recomputed shard;
   5. a merge running concurrently with a decommission (exactly-once check);
-  6. a post-decommission merge proving every shard is still counted once.
+  6. a post-decommission merge proving every shard is still counted once;
+  7. job finalization: exact shard-list admission, NDJSON product download,
+     shuffle recycling and post-finalization rejections.
 
 The script uses only the Python standard library so it also runs inside the
 slim container image without extra packages.
@@ -158,6 +160,63 @@ def main(base: str) -> None:
           "job-race shards untouched and still counted exactly once")
     check(all(d["executor_id"] == "exec-b" for d in still["shard_detail"]),
           "all job-race shards remain on exec-b")
+
+    print("8) job finalization: publish NDJSON product, recycle shuffle files")
+    fin_texts = {0: "red blue red", 1: "blue green", 2: "red green blue"}
+    fin_expected_counts = Counter()
+    for sid, text in fin_texts.items():
+        status, _ = _request(
+            "POST", f"{base}/jobs/shards",
+            {"job_id": "job-final", "shard_id": sid,
+             "executor_id": "exec-b", "text": text},
+        )
+        check(status == 201, f"job-final shard {sid} accepted")
+        fin_expected_counts.update(text.split())
+
+    # 8a. shard-list mismatch is refused (409) and nothing changes.
+    status, bad = _request("POST", f"{base}/jobs/finalize",
+                           {"job_id": "job-final", "expected_shard_ids": [0, 1]})
+    check(status == 409 and "unexpected=[2]" in bad.get("detail", ""),
+          f"incomplete shard list refused: {bad.get('detail')}")
+    status, wc = _request("GET", f"{base}/jobs/job-final/word-count")
+    check(status == 200 and wc["source"] == "shards",
+          "refused finalize leaves shards queryable")
+
+    # 8b. exact list finalizes; product streams as sorted NDJSON.
+    status, fin = _request("POST", f"{base}/jobs/finalize",
+                           {"job_id": "job-final",
+                            "expected_shard_ids": [0, 1, 2]})
+    check(status == 200 and fin["shards_merged"] == 3,
+          f"finalized: {fin.get('product_path')} ({fin.get('product_bytes')} B)")
+    # Raw streaming download (the body is NDJSON, not a single JSON doc).
+    with urllib.request.urlopen(f"{base}/jobs/job-final/result", timeout=30) as resp:
+        check(resp.status == 200
+              and resp.headers["Content-Type"].startswith("application/x-ndjson"),
+              "product downloads as an NDJSON stream")
+        ndjson = resp.read().decode()
+    lines = [json.loads(ln) for ln in ndjson.splitlines() if ln.strip()]
+    words = [l["word"] for l in lines]
+    check(words == sorted(words), "product is sorted by word (Unicode order)")
+    check(Counter({l["word"]: l["count"] for l in lines}) == fin_expected_counts,
+          f"product totals match: {lines}")
+
+    # 8c. post-finalization: queries come from the product, new shards and
+    # re-finalization are rejected, and the job no longer occupies executors.
+    status, wc = _request("GET", f"{base}/jobs/job-final/word-count")
+    check(status == 200 and wc["source"] == "product"
+          and Counter(wc["word_counts"]) == fin_expected_counts,
+          "word-count now served from the product")
+    status, _ = _request("POST", f"{base}/jobs/shards",
+                         {"job_id": "job-final", "shard_id": 3,
+                          "executor_id": "exec-b", "text": "too late"})
+    check(status == 409, "new shards rejected after finalization")
+    status, _ = _request("POST", f"{base}/jobs/finalize",
+                         {"job_id": "job-final", "expected_shard_ids": [0, 1, 2]})
+    check(status == 409, "re-finalization rejected")
+    _, executors = _request("GET", f"{base}/executors")
+    b = next(e for e in executors if e["executor_id"] == "exec-b")
+    check(all(s["job_id"] != "job-final" for s in b["shards"]),
+          "finalized job no longer occupies executor shuffle space")
 
     print("\nALL SMOKE CHECKS PASSED")
 

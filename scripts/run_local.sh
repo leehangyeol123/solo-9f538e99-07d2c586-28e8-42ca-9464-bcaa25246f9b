@@ -10,12 +10,14 @@ export SHUFFLE_ORIGINALS_DIR="$DATA/originals"
 export SHUFFLE_EXEC_A_DIR="$DATA/exec-a"
 export SHUFFLE_EXEC_B_DIR="$DATA/exec-b"
 export SHUFFLE_MANIFEST="$DATA/state/manifest.json"
+export SHUFFLE_PRODUCTS_DIR="$DATA/products"
 mkdir -p "$SHUFFLE_ORIGINALS_DIR" "$SHUFFLE_EXEC_A_DIR" "$SHUFFLE_EXEC_B_DIR" \
-         "$(dirname "$SHUFFLE_MANIFEST")"
+         "$SHUFFLE_PRODUCTS_DIR" "$(dirname "$SHUFFLE_MANIFEST")"
 
 # Widened race window so the concurrency behaviour is easy to observe locally.
 export SHUFFLE_MERGE_READ_DELAY="${SHUFFLE_MERGE_READ_DELAY:-0}"
 export SHUFFLE_HANDOFF_STEP_DELAY="${SHUFFLE_HANDOFF_STEP_DELAY:-0}"
+export SHUFFLE_FINALIZE_STEP_DELAY="${SHUFFLE_FINALIZE_STEP_DELAY:-0}"
 
 exec "$ROOT/.venv/bin/uvicorn" app.main:app \
   --app-dir "$ROOT" --host 0.0.0.0 --port "${PORT:-8000}" --workers 1
